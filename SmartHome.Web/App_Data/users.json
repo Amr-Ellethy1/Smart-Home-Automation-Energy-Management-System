@@ -1,0 +1,10 @@
+[
+  {
+    "Username": "owner",
+    "DisplayName": "Home Owner",
+    "Role": "Owner",
+    "AssignedRoom": null,
+    "PasswordHash": "iBGIGtTg93ORinVTA8cZpRmx64v5J3R8tVeGMNcAPnc=",
+    "PasswordSalt": "otroh5CoOSSwhKP7e2Is0w=="
+  }
+]

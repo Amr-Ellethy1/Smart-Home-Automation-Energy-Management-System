@@ -1,0 +1,740 @@
+@page
+@model IndexModel
+@using SmartHomeSystem.Domain.Devices
+@{
+    ViewData["Title"] = Model.IsGuest ? "Room Control" : "Dashboard";
+    var app = Model.App;
+    var tab = Model.Tab?.ToLowerInvariant() ?? "overview";
+    if (tab is not ("overview" or "devices" or "rooms" or "automation" or "alerts")) tab = "overview";
+}
+
+<section class="content-wrap">
+    @if (!string.IsNullOrEmpty(Model.Message))
+    {
+        <div class="notice notice-success" id="toastNotice">
+            <span>✓ @Model.Message</span>
+            <button type="button" class="notice-close" onclick="this.parentElement.remove()">×</button>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.Error))
+    {
+        <div class="notice notice-error" id="toastError">
+            <span>⚠ @Model.Error</span>
+            <button type="button" class="notice-close" onclick="this.parentElement.remove()">×</button>
+        </div>
+    }
+
+    @if (Model.IsGuest)
+    {
+        <div class="welcome-row">
+            <div>
+                <h2>Welcome, @User.FindFirst(System.Security.Claims.ClaimTypes.GivenName)?.Value</h2>
+                <p>Assigned Room: <strong>@(Model.AssignedRoom ?? "None assigned")</strong></p>
+            </div>
+            <div class="date-chip">GUEST ACCESS</div>
+        </div>
+
+        @if (Model.GuestDevices.Count == 0)
+        {
+            <div class="panel empty-state">
+                No devices are assigned to your room yet. Contact the Home Owner to assign devices to <strong>@(Model.AssignedRoom ?? "your room")</strong>.
+            </div>
+        }
+        else
+        {
+            <div class="devices-grid">
+                @foreach (var d in Model.GuestDevices)
+                {
+                    var icon = d is SmartLight ? "💡" : d is SmartAC ? "❄️" : d is SmartTV ? "📺" : d is SmartDoor ? "🚪" : d is TemperatureSensor ? "🌡️" : "🔌";
+                    var door = d as SmartDoor;
+                    var isDoor = door is not null;
+                    var stateLabel = door is not null ? (door.IsLocked ? "LOCKED" : "UNLOCKED") : (d.IsOn ? "ON" : "OFF");
+                    <article class="device-card @(d.IsOn ? "is-on" : "") @(d.HasFault ? "is-fault" : "")">
+                        <div class="device-card-head">
+                            <div class="device-cell">
+                                <span class="device-avatar">@icon</span>
+                                <div>
+                                    <b>@d.Name</b>
+                                    <small>#@d.Id · @d.GetType().Name.Replace("Smart", "").Replace("Adapter", "")</small>
+                                </div>
+                            </div>
+                            <span class="pill @(d.IsOn ? "pill-on" : "pill-off")">@stateLabel</span>
+                        </div>
+                        <div class="device-badges">
+                            <span class="pill @(d.IsConnected ? "pill-on" : "pill-danger")">@(d.IsConnected ? "Connected" : "Offline")</span>
+                            @if (d.HasFault) { <span class="pill pill-danger">Fault</span> }
+                            <span class="pill pill-off">@d.PowerConsumption W</span>
+                        </div>
+
+                        @if (d is SmartLight light)
+                        {
+                            <form method="post" asp-page-handler="SetDeviceSetting" class="device-control-box">
+                                <input type="hidden" name="DeviceId" value="@d.Id" />
+                                <div class="device-control-row">
+                                    <span>Brightness: <b>@light.Brightness%</b></span>
+                                    <input type="number" name="SettingValue" value="@light.Brightness" min="0" max="100" style="width:78px" />
+                                    <button class="btn btn-outline btn-sm" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Set</button>
+                                </div>
+                            </form>
+                        }
+                        else if (d is SmartAC ac)
+                        {
+                            <form method="post" asp-page-handler="SetDeviceSetting" class="device-control-box">
+                                <input type="hidden" name="DeviceId" value="@d.Id" />
+                                <div class="device-control-row">
+                                    <span>Target Temp: <b>@ac.Temperature°C</b></span>
+                                    <input type="number" name="SettingValue" value="@ac.Temperature" min="16" max="30" style="width:78px" />
+                                    <button class="btn btn-outline btn-sm" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Set</button>
+                                </div>
+                            </form>
+                        }
+
+                        <div class="device-card-actions">
+                            <form method="post" asp-page-handler="TurnOn" class="full-width">
+                                <input type="hidden" name="DeviceId" value="@d.Id" />
+                                <button class="btn btn-success btn-sm full-width" type="submit" disabled="@(d.IsOn || !d.IsConnected || d.HasFault)">@(isDoor ? "Unlock" : "Turn On")</button>
+                            </form>
+                            <form method="post" asp-page-handler="TurnOff" class="full-width">
+                                <input type="hidden" name="DeviceId" value="@d.Id" />
+                                <button class="btn btn-ghost btn-sm full-width" type="submit" disabled="@(!d.IsOn || !d.IsConnected || d.HasFault)">@(isDoor ? "Lock" : "Turn Off")</button>
+                            </form>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <div class="tab-bar" role="tablist">
+            <button type="button" class="tab-btn @(tab == "overview" ? "active" : "")" onclick="switchTab('overview', this)">▦ Overview</button>
+            <button type="button" class="tab-btn @(tab == "devices" ? "active" : "")" onclick="switchTab('devices', this)">◈ Devices <span class="tab-badge">@app.DeviceCount</span></button>
+            <button type="button" class="tab-btn @(tab == "rooms" ? "active" : "")" onclick="switchTab('rooms', this)">▤ Rooms &amp; Groups <span class="tab-badge">@app.RoomNames.Count</span></button>
+            <button type="button" class="tab-btn @(tab == "automation" ? "active" : "")" onclick="switchTab('automation', this)">⟳ Automation &amp; Energy</button>
+            <button type="button" class="tab-btn @(tab == "alerts" ? "active" : "")" onclick="switchTab('alerts', this)">! Alerts <span class="tab-badge">@app.Alerts.Count</span></button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <div id="tab-overview" class="tab-pane @(tab == "overview" ? "active" : "")">
+            <div class="welcome-row">
+                <div>
+                    <h2>Your home, at a glance</h2>
+                    <p>Control devices, run scenes, and monitor energy usage from one place.</p>
+                </div>
+                <div class="date-chip">⌁ SIMULATED HOME</div>
+            </div>
+
+            @if (app.DeviceCount == 0 && app.Floors.Count == 0)
+            {
+                <div class="demo-banner">
+                    <div>
+                        <h3>Start fast with a sample home</h3>
+                        <p>Load 2 floors, 3 rooms, 6 smart devices, and a Living Room group in one click.</p>
+                    </div>
+                    <form method="post" asp-page-handler="LoadDemo">
+                        <input type="hidden" name="ActiveTab" value="overview" />
+                        <button type="submit" class="btn btn-primary">⚡ Load Sample Home</button>
+                    </form>
+                </div>
+            }
+
+            <div class="stats-grid">
+                <article class="stat-card">
+                    <div class="stat-top"><span>Total devices</span><b class="stat-icon purple">◈</b></div>
+                    <strong>@app.DeviceCount.ToString("00")</strong>
+                    <small>Registered in catalog</small>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-top"><span>Active now</span><b class="stat-icon green">◉</b></div>
+                    <strong>@app.ActiveDeviceCount.ToString("00")</strong>
+                    <small>Currently switched on</small>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-top"><span>Connected</span><b class="stat-icon blue">⌁</b></div>
+                    <strong>@app.ConnectedDeviceCount.ToString("00")</strong>
+                    <small>Ready to control</small>
+                </article>
+                <article class="stat-card">
+                    <div class="stat-top"><span>Active load</span><b class="stat-icon orange">ϟ</b></div>
+                    <strong>@app.CurrentWatts.ToString("0") <em>W</em></strong>
+                    <small>@((app.CurrentWatts / 1000d).ToString("0.00")) kWh / hr</small>
+                </article>
+            </div>
+
+            <div class="section-heading">
+                <div><span class="eyebrow">QUICK SCENES</span><h2>Home routines</h2></div>
+                <span class="muted">One click to trigger</span>
+            </div>
+            <div class="routine-grid">
+                <form method="post" asp-page-handler="GoodNight" class="routine-card night">
+                    <input type="hidden" name="ActiveTab" value="overview" />
+                    <div class="routine-symbol">☾</div>
+                    <div><h3>Good Night</h3><p>Lights and TV off, AC comfort mode, doors locked.</p></div>
+                    <button class="btn btn-dark" type="submit">Run scene →</button>
+                </form>
+                <form method="post" asp-page-handler="Away" class="routine-card away">
+                    <input type="hidden" name="ActiveTab" value="overview" />
+                    <div class="routine-symbol">⌂</div>
+                    <div><h3>Away Mode</h3><p>Switch off non-essential devices and secure doors.</p></div>
+                    <button class="btn btn-dark" type="submit">Leave home →</button>
+                </form>
+            </div>
+
+            <div class="two-col">
+                <div class="panel">
+                    <div class="panel-title">
+                        <div><h3>Quick device toggles</h3><p>Instant control without leaving overview.</p></div>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="switchTab('devices')">View all →</button>
+                    </div>
+                    @if (app.Devices.Count == 0)
+                    {
+                        <div class="empty-state">No devices yet. Go to <b>Devices</b> or load the sample home.</div>
+                    }
+                    else
+                    {
+                        @foreach (var d in app.Devices.Take(6))
+                        {
+                            var roomPath = app.GetDeviceRoomPath(d.Id);
+                            <div class="room-row">
+                                <div>
+                                    <b>@d.Name</b>
+                                    <small>@(roomPath ?? "Unassigned") · @d.PowerConsumption W</small>
+                                </div>
+                                <div class="action-row">
+                                    <span class="pill @(d.IsOn ? "pill-on" : "pill-off")">@(d.IsOn ? "ON" : "OFF")</span>
+                                    @if (d.IsOn)
+                                    {
+                                        <form method="post" asp-page-handler="TurnOff">
+                                            <input type="hidden" name="ActiveTab" value="overview" />
+                                            <input type="hidden" name="DeviceId" value="@d.Id" />
+                                            <button class="mini-btn off-btn" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Off</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-page-handler="TurnOn">
+                                            <input type="hidden" name="ActiveTab" value="overview" />
+                                            <input type="hidden" name="DeviceId" value="@d.Id" />
+                                            <button class="mini-btn on-btn" type="submit" disabled="@(!d.IsConnected || d.HasFault)">On</button>
+                                        </form>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <div class="panel">
+                    <div class="panel-title">
+                        <div><h3>Recent alerts</h3><p>Latest sensor and system notifications.</p></div>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="switchTab('alerts')">All alerts →</button>
+                    </div>
+                    @if (app.Alerts.Count == 0)
+                    {
+                        <div class="empty-state">All clear. No alerts recorded yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var alert in app.Alerts.OrderByDescending(a => a.CreatedAt).Take(5))
+                        {
+                            <div class="alert-row">
+                                <span class="alert-icon @alert.Severity.ToString().ToLowerInvariant()">@(alert.Severity == SmartHomeSystem.Monitoring.AlertSeverity.Critical ? "!" : "•")</span>
+                                <div><b>@alert.Message</b><small>@alert.CreatedAt.ToString("dd MMM · HH:mm")</small></div>
+                                <span class="severity @alert.Severity.ToString().ToLowerInvariant()">@alert.Severity</span>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: DEVICES -->
+        <div id="tab-devices" class="tab-pane @(tab == "devices" ? "active" : "")">
+            <div class="panel">
+                <div class="panel-title">
+                    <div><h3>Add a new device</h3><p>Register a smart device and optionally place it in a room right away.</p></div>
+                    <span class="panel-mark">＋</span>
+                </div>
+                <form method="post" asp-page-handler="AddDevice" class="form-grid four">
+                    <input type="hidden" name="ActiveTab" value="devices" />
+                    <label>Device name<input asp-for="DeviceName" placeholder="e.g. Living Room Light" required /></label>
+                    <label>Type
+                        <select asp-for="DeviceType">
+                            <option>Light</option><option>AC</option><option>TV</option><option>Door</option><option>Fan</option><option>Plug</option><option>Temperature</option>
+                        </select>
+                    </label>
+                    <label>Assign to room (optional)
+                        <select asp-for="DeviceRoomPath">
+                            <option value="">— Unassigned —</option>
+                            @foreach (var r in app.RoomNames) { <option value="@r">@r</option> }
+                        </select>
+                    </label>
+                    <button class="btn btn-primary" type="submit">＋ Add device</button>
+                </form>
+            </div>
+
+            <div class="toolbar">
+                <div class="toolbar-filters">
+                    <input type="search" id="deviceSearch" placeholder="Search devices by name..." oninput="filterDevices()" />
+                    <select id="roomFilter" onchange="filterDevices()">
+                        <option value="">All rooms</option>
+                        <option value="Unassigned">Unassigned</option>
+                        @foreach (var r in app.RoomNames) { <option value="@r">@r</option> }
+                    </select>
+                    <select id="statusFilter" onchange="filterDevices()">
+                        <option value="">All statuses</option>
+                        <option value="on">Active (ON)</option>
+                        <option value="off">Inactive (OFF)</option>
+                        <option value="offline">Offline / Fault</option>
+                    </select>
+                </div>
+                <span class="muted" id="deviceCountLabel">Showing @app.Devices.Count device(s)</span>
+            </div>
+
+            @if (app.Devices.Count == 0)
+            {
+                <div class="panel empty-state">No devices registered yet. Add one above!</div>
+            }
+            else
+            {
+                <div class="devices-grid" id="devicesGrid">
+                    @foreach (var d in app.Devices)
+                    {
+                        var roomPath = app.GetDeviceRoomPath(d.Id) ?? "Unassigned";
+                        var icon = d is SmartLight ? "💡" : d is SmartAC ? "❄️" : d is SmartTV ? "📺" : d is SmartDoor ? "🚪" : d is TemperatureSensor ? "🌡️" : "🔌";
+                        var door = d as SmartDoor;
+                        var isDoor = door is not null;
+                        var stateLabel = door is not null ? (door.IsLocked ? "LOCKED" : "UNLOCKED") : (d.IsOn ? "ON" : "OFF");
+                        <article class="device-card @(d.IsOn ? "is-on" : "") @(d.HasFault ? "is-fault" : "")"
+                                 data-name="@d.Name.ToLowerInvariant()"
+                                 data-room="@roomPath"
+                                 data-state="@(d.IsOn ? "on" : "off")"
+                                 data-health="@((!d.IsConnected || d.HasFault) ? "offline" : "ok")">
+                            <div class="device-card-head">
+                                <div class="device-cell">
+                                    <span class="device-avatar">@icon</span>
+                                    <div>
+                                        <b>@d.Name</b>
+                                        <small>#@d.Id · @d.GetType().Name.Replace("Smart", "").Replace("Adapter", "")</small>
+                                    </div>
+                                </div>
+                                <span class="pill @(d.IsOn ? "pill-on" : "pill-off")">@stateLabel</span>
+                            </div>
+
+                            <div class="device-badges">
+                                <span class="pill pill-room">⌂ @roomPath</span>
+                                <span class="pill @(d.IsConnected ? "pill-on" : "pill-danger")">@(d.IsConnected ? "Connected" : "Offline")</span>
+                                @if (d.HasFault) { <span class="pill pill-danger">Fault</span> }
+                                <span class="pill pill-off">@d.PowerConsumption W</span>
+                            </div>
+
+                            @if (d is SmartLight light)
+                            {
+                                <form method="post" asp-page-handler="SetDeviceSetting" class="device-control-box">
+                                    <input type="hidden" name="ActiveTab" value="devices" />
+                                    <input type="hidden" name="DeviceId" value="@d.Id" />
+                                    <div class="device-control-row">
+                                        <span>Brightness: <b>@light.Brightness%</b></span>
+                                        <input type="number" name="SettingValue" value="@light.Brightness" min="0" max="100" style="width:74px" />
+                                        <button class="btn btn-outline btn-sm" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Set</button>
+                                    </div>
+                                </form>
+                            }
+                            else if (d is SmartAC ac)
+                            {
+                                <form method="post" asp-page-handler="SetDeviceSetting" class="device-control-box">
+                                    <input type="hidden" name="ActiveTab" value="devices" />
+                                    <input type="hidden" name="DeviceId" value="@d.Id" />
+                                    <div class="device-control-row">
+                                        <span>Temp: <b>@ac.Temperature°C</b></span>
+                                        <input type="number" name="SettingValue" value="@ac.Temperature" min="16" max="30" style="width:74px" />
+                                        <button class="btn btn-outline btn-sm" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Set</button>
+                                    </div>
+                                </form>
+                            }
+                            else if (d is SmartTV tv)
+                            {
+                                <form method="post" asp-page-handler="SetDeviceSetting" class="device-control-box">
+                                    <input type="hidden" name="ActiveTab" value="devices" />
+                                    <input type="hidden" name="DeviceId" value="@d.Id" />
+                                    <div class="device-control-row">
+                                        <span>Volume: <b>@tv.Volume%</b></span>
+                                        <input type="number" name="SettingValue" value="@tv.Volume" min="0" max="100" style="width:74px" />
+                                        <button class="btn btn-outline btn-sm" type="submit" disabled="@(!d.IsConnected || d.HasFault)">Set</button>
+                                    </div>
+                                </form>
+                            }
+                            else if (d is TemperatureSensor sensor)
+                            {
+                                <div class="device-control-box">
+                                    <div class="device-control-row">
+                                        <span>Current reading:</span>
+                                        <b>@sensor.TemperatureCelsius.ToString("0.0") °C</b>
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="device-card-actions">
+                                <div class="action-row">
+                                    <form method="post" asp-page-handler="TurnOn">
+                                        <input type="hidden" name="ActiveTab" value="devices" />
+                                        <input type="hidden" name="DeviceId" value="@d.Id" />
+                                        <button class="mini-btn on-btn" type="submit" disabled="@(d.IsOn || !d.IsConnected || d.HasFault)">@(isDoor ? "Unlock" : "On")</button>
+                                    </form>
+                                    <form method="post" asp-page-handler="TurnOff">
+                                        <input type="hidden" name="ActiveTab" value="devices" />
+                                        <input type="hidden" name="DeviceId" value="@d.Id" />
+                                        <button class="mini-btn off-btn" type="submit" disabled="@(!d.IsOn || !d.IsConnected || d.HasFault)">@(isDoor ? "Lock" : "Off")</button>
+                                    </form>
+                                </div>
+                                <div class="sim-actions">
+                                    <form method="post" asp-page-handler="ToggleConnection" title="Simulate offline/online">
+                                        <input type="hidden" name="ActiveTab" value="devices" />
+                                        <input type="hidden" name="DeviceId" value="@d.Id" />
+                                        <button class="mini-btn off-btn" type="submit">@(d.IsConnected ? "Go Offline" : "Reconnect")</button>
+                                    </form>
+                                    <form method="post" asp-page-handler="ToggleFault" title="Simulate device fault">
+                                        <input type="hidden" name="ActiveTab" value="devices" />
+                                        <input type="hidden" name="DeviceId" value="@d.Id" />
+                                        <button class="mini-btn @(d.HasFault ? "on-btn" : "off-btn")" type="submit">@(d.HasFault ? "Clear Fault" : "Fault")</button>
+                                    </form>
+                                    <form method="post" asp-page-handler="RemoveDevice" onsubmit="return confirm('Remove @d.Name?')">
+                                        <input type="hidden" name="ActiveTab" value="devices" />
+                                        <input type="hidden" name="DeviceId" value="@d.Id" />
+                                        <button class="mini-btn delete-btn" type="submit">×</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- TAB 3: ROOMS & GROUPS -->
+        <div id="tab-rooms" class="tab-pane @(tab == "rooms" ? "active" : "")">
+            <div class="two-col">
+                <div class="panel">
+                    <div class="panel-title"><div><h3>Floors &amp; rooms</h3><p>Organize your home layout and move devices between rooms.</p></div></div>
+                    <form method="post" asp-page-handler="CreateRoom" class="stack-form">
+                        <input type="hidden" name="ActiveTab" value="rooms" />
+                        <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+                            <label>Floor name<input asp-for="FloorName" placeholder="e.g. Ground Floor" required /></label>
+                            <label>Room name<input asp-for="RoomName" placeholder="e.g. Living Room" required /></label>
+                        </div>
+                        <button class="btn btn-primary" type="submit">＋ Create floor / room</button>
+                    </form>
+
+                    <hr class="divider" />
+
+                    <form method="post" asp-page-handler="AssignRoom" class="stack-form">
+                        <input type="hidden" name="ActiveTab" value="rooms" />
+                        <label>Move / assign device to room
+                            <select asp-for="AssignDeviceId" required>
+                                @foreach (var d in app.Devices) { <option value="@d.Id">#@d.Id — @d.Name</option> }
+                            </select>
+                        </label>
+                        <label>Target room
+                            <select asp-for="SelectedRoomPath" required>
+                                @foreach (var r in app.RoomNames) { <option value="@r">@r</option> }
+                            </select>
+                        </label>
+                        <button class="btn btn-outline" type="submit" disabled="@(app.Devices.Count == 0 || app.RoomNames.Count == 0)">Assign device to room</button>
+                    </form>
+
+                    @if (app.Floors.Count == 0)
+                    {
+                        <div class="empty-state">No floors or rooms created yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var floor in app.Floors)
+                        {
+                            <div class="floor-block">
+                                <div class="action-row" style="justify-content:space-between;margin-bottom:6px">
+                                    <b>▤ @floor.Name</b>
+                                    <form method="post" asp-page-handler="RemoveFloor" onsubmit="return confirm('Delete floor @floor.Name and all its rooms?')">
+                                        <input type="hidden" name="ActiveTab" value="rooms" />
+                                        <input type="hidden" name="FloorName" value="@floor.Name" />
+                                        <button class="mini-btn delete-btn" type="submit" title="Delete floor">Delete floor</button>
+                                    </form>
+                                </div>
+                                @if (floor.Rooms.Count == 0) { <p class="hint">No rooms yet.</p> }
+                                @foreach (var room in floor.Rooms)
+                                {
+                                    <div class="room-row">
+                                        <div>
+                                            <span>⌂ <b>@room.Name</b></span>
+                                            @if (room.Devices.Count > 0)
+                                            {
+                                                <small style="display:block">@string.Join(", ", room.Devices.Select(x => x.Name))</small>
+                                            }
+                                        </div>
+                                        <div class="action-row">
+                                            <span class="pill pill-room">@room.Devices.Count devices</span>
+                                            <form method="post" asp-page-handler="RemoveRoom" onsubmit="return confirm('Delete room @room.Name?')">
+                                                <input type="hidden" name="ActiveTab" value="rooms" />
+                                                <input type="hidden" name="FloorName" value="@floor.Name" />
+                                                <input type="hidden" name="RoomName" value="@room.Name" />
+                                                <button class="mini-btn delete-btn" type="submit" title="Delete room">×</button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+
+                <div class="panel">
+                    <div class="panel-title"><div><h3>Device groups</h3><p>Control multiple devices together with one click.</p></div></div>
+                    <form method="post" asp-page-handler="CreateGroup" class="inline-form">
+                        <input type="hidden" name="ActiveTab" value="rooms" />
+                        <input asp-for="GroupName" placeholder="New group name (e.g. Downstairs)" required />
+                        <button class="btn btn-primary" type="submit">Create</button>
+                    </form>
+
+                    @if (app.Groups.Count > 0 && app.Devices.Count > 0)
+                    {
+                        <hr class="divider" />
+                        <form method="post" asp-page-handler="AddExistingToGroup" class="stack-form">
+                            <input type="hidden" name="ActiveTab" value="rooms" />
+                            <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+                                <label>Group
+                                    <select asp-for="TargetGroupName">
+                                        @foreach (var g in app.Groups) { <option value="@g.Name">@g.Name</option> }
+                                    </select>
+                                </label>
+                                <label>Existing device
+                                    <select asp-for="ExistingGroupDeviceId">
+                                        @foreach (var d in app.Devices) { <option value="@d.Id">#@d.Id — @d.Name</option> }
+                                    </select>
+                                </label>
+                            </div>
+                            <button class="btn btn-outline" type="submit">Add existing device to group</button>
+                        </form>
+                    }
+
+                    <hr class="divider" />
+                    <form method="post" asp-page-handler="AddToGroup" class="stack-form">
+                        <input type="hidden" name="ActiveTab" value="rooms" />
+                        <label>Create &amp; add new device to group
+                            <select asp-for="TargetGroupName">
+                                @if (app.Groups.Count == 0) { <option value="">— Create a group first —</option> }
+                                @foreach (var g in app.Groups) { <option value="@g.Name">@g.Name</option> }
+                            </select>
+                        </label>
+                        <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+                            <input asp-for="GroupDeviceName" placeholder="New device name" required />
+                            <select asp-for="GroupDeviceType"><option>Light</option><option>AC</option><option>TV</option><option>Door</option><option>Fan</option><option>Plug</option><option>Temperature</option></select>
+                        </div>
+                        <button class="btn btn-ghost" type="submit" disabled="@(app.Groups.Count == 0)">＋ Create &amp; add to group</button>
+                    </form>
+
+                    <hr class="divider" />
+                    @if (app.Groups.Count == 0)
+                    {
+                        <div class="empty-state">No groups created yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var group in app.Groups)
+                        {
+                            <div class="group-row">
+                                <div><b>@group.Name</b><small style="display:block">@group.Components.Count item(s)</small></div>
+                                <div class="action-row">
+                                    <form method="post" asp-page-handler="GroupOn">
+                                        <input type="hidden" name="ActiveTab" value="rooms" />
+                                        <input type="hidden" name="GroupName" value="@group.Name" />
+                                        <button class="mini-btn on-btn" type="submit">All On</button>
+                                    </form>
+                                    <form method="post" asp-page-handler="GroupOff">
+                                        <input type="hidden" name="ActiveTab" value="rooms" />
+                                        <input type="hidden" name="GroupName" value="@group.Name" />
+                                        <button class="mini-btn off-btn" type="submit">All Off</button>
+                                    </form>
+                                    <form method="post" asp-page-handler="RemoveGroup" onsubmit="return confirm('Delete group @group.Name?')">
+                                        <input type="hidden" name="ActiveTab" value="rooms" />
+                                        <input type="hidden" name="GroupName" value="@group.Name" />
+                                        <button class="mini-btn delete-btn" type="submit" title="Delete group">×</button>
+                                    </form>
+                                </div>
+                            </div>
+                        }
+                    }
+
+                    @if (app.Groups.Count > 1)
+                    {
+                        <hr class="divider" />
+                        <form method="post" asp-page-handler="NestGroups" class="stack-form">
+                            <input type="hidden" name="ActiveTab" value="rooms" />
+                            <div class="form-grid" style="grid-template-columns: 1fr 1fr;">
+                                <label>Parent group<select asp-for="ParentGroupName">@foreach (var g in app.Groups) { <option value="@g.Name">@g.Name</option> }</select></label>
+                                <label>Child group<select asp-for="ChildGroupName">@foreach (var g in app.Groups) { <option value="@g.Name">@g.Name</option> }</select></label>
+                            </div>
+                            <button class="btn btn-outline" type="submit">Nest child inside parent</button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: AUTOMATION & ENERGY -->
+        <div id="tab-automation" class="tab-pane @(tab == "automation" ? "active" : "")">
+            <div class="two-col">
+                <div class="panel">
+                    <div class="panel-title"><div><h3>Temperature automation</h3><p>Automatically turn on the AC when temperature crosses a threshold.</p></div><span class="panel-mark">⟳</span></div>
+                    <form method="post" asp-page-handler="ConfigureRule" class="inline-form">
+                        <input type="hidden" name="ActiveTab" value="automation" />
+                        <input asp-for="Threshold" type="number" step="0.5" min="-50" max="100" aria-label="Threshold" />
+                        <button class="btn btn-primary" type="submit">Set threshold (°C)</button>
+                    </form>
+
+                    <hr class="divider" />
+                    <form method="post" asp-page-handler="SimulateTemperature" class="stack-form">
+                        <input type="hidden" name="ActiveTab" value="automation" />
+                        <label>Simulate sensor reading (°C)
+                            <div class="inline-form">
+                                <input asp-for="Temperature" id="simTempInput" type="number" step="0.5" min="-50" max="100" />
+                                <button class="btn btn-outline" type="submit">Send reading</button>
+                            </div>
+                        </label>
+                        <div class="preset-row">
+                            <button type="button" class="mini-btn off-btn" onclick="document.getElementById('simTempInput').value=18">18°C Cool</button>
+                            <button type="button" class="mini-btn off-btn" onclick="document.getElementById('simTempInput').value=25">25°C Normal</button>
+                            <button type="button" class="mini-btn off-btn" onclick="document.getElementById('simTempInput').value=31">31°C Warm</button>
+                            <button type="button" class="mini-btn delete-btn" onclick="document.getElementById('simTempInput').value=37">37°C Critical</button>
+                        </div>
+                    </form>
+
+                    @if (app.TemperatureRule != null)
+                    {
+                        <div class="rule-status">
+                            <div class="action-row" style="justify-content:space-between">
+                                <b>@app.TemperatureRule.Name</b>
+                                <span class="pill @(app.TemperatureRule.IsEnabled ? "pill-on" : "pill-off")">@(app.TemperatureRule.IsEnabled ? "ENABLED" : "DISABLED")</span>
+                            </div>
+                            <small>Threshold ≥ @app.TemperatureRule.TemperatureThreshold°C · @app.TemperatureRule.ExecutionHistory.Count executions</small>
+                            <form method="post" asp-page-handler="ToggleRule">
+                                <input type="hidden" name="ActiveTab" value="automation" />
+                                <button class="btn btn-ghost btn-sm" type="submit">@(app.TemperatureRule.IsEnabled ? "Disable rule" : "Enable rule")</button>
+                            </form>
+                            @foreach (var entry in app.TemperatureRule.ExecutionHistory.TakeLast(4).Reverse())
+                            {
+                                <small class="history-entry">@entry</small>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="panel">
+                    <div class="panel-title"><div><h3>Daily schedule</h3><p>Schedule an automatic Away Mode routine.</p></div><span class="panel-mark">◷</span></div>
+                    <form method="post" asp-page-handler="ConfigureSchedule" class="inline-form">
+                        <input type="hidden" name="ActiveTab" value="automation" />
+                        <input asp-for="ScheduleTime" type="time" required />
+                        <button class="btn btn-primary" type="submit">Save time</button>
+                    </form>
+                    @if (app.DailySchedule != null)
+                    {
+                        <div class="schedule-card">
+                            <b style="font-size:20px;color:var(--primary)">◷ @app.DailySchedule.RunAt.ToString(@"hh\:mm")</b>
+                            <span>Daily Away Mode</span>
+                            <small>Last run: @(app.DailySchedule.LastRunDate?.ToString("dd MMM yyyy") ?? "Not yet today")</small>
+                        </div>
+                    }
+                    <form method="post" asp-page-handler="RunSchedule" style="margin-top:12px">
+                        <input type="hidden" name="ActiveTab" value="automation" />
+                        <button class="btn btn-outline full-width" type="submit">Check &amp; run schedule now</button>
+                    </form>
+                    <p class="hint">Checks whether the scheduled time has passed today and runs Away Mode if not already executed.</p>
+                </div>
+            </div>
+
+            <div class="two-col">
+                <div class="panel">
+                    <div class="panel-title"><div><h3>Energy policy</h3><p>Apply an energy-saving strategy across all devices.</p></div><span class="panel-mark">ϟ</span></div>
+                    <form method="post" asp-page-handler="ApplyPolicy" class="inline-form">
+                        <input type="hidden" name="ActiveTab" value="automation" />
+                        <select asp-for="Policy"><option>Comfort</option><option>Eco</option><option>Away</option></select>
+                        <button class="btn btn-primary" type="submit">Apply policy</button>
+                    </form>
+                    <div class="room-row" style="margin-top:12px"><b>Comfort</b><small>Preserve current device states</small></div>
+                    <div class="room-row"><b>Eco</b><small>Turn off non-essential devices &amp; adjust AC</small></div>
+                    <div class="room-row"><b>Away</b><small>Turn off devices &amp; lock all doors</small></div>
+                </div>
+
+                <div class="panel energy-summary">
+                    <span class="eyebrow">ESTIMATED ACTIVE LOAD</span>
+                    <div class="big-number">@app.CurrentWatts.ToString("0.0") <em>W</em></div>
+                    <div class="energy-bar"><span style="width:@(Math.Clamp(app.CurrentWatts / 3000d * 100, 0, 100).ToString("0"))%"></span></div>
+                    <div class="energy-foot"><span>0 W</span><span>3,000 W scale</span></div>
+                    <div class="kwh-box"><span>One-hour projection</span><b>@((app.CurrentWatts / 1000d).ToString("0.000")) kWh</b></div>
+                    <p class="hint">Simulated estimate based on active device wattage.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: ALERTS -->
+        <div id="tab-alerts" class="tab-pane @(tab == "alerts" ? "active" : "")">
+            <div class="panel">
+                <div class="panel-title">
+                    <div><h3>Monitoring &amp; alerts</h3><p>Critical temperature readings, simulated faults, and automation logs.</p></div>
+                    <span class="pill pill-room">@app.Alerts.Count total</span>
+                </div>
+                @if (app.Alerts.Count == 0)
+                {
+                    <div class="empty-state">No alerts recorded yet.</div>
+                }
+                else
+                {
+                    @foreach (var alert in app.Alerts.OrderByDescending(a => a.CreatedAt))
+                    {
+                        <div class="alert-row">
+                            <span class="alert-icon @alert.Severity.ToString().ToLowerInvariant()">@(alert.Severity == SmartHomeSystem.Monitoring.AlertSeverity.Critical ? "!" : "•")</span>
+                            <div><b>@alert.Message</b><small>@alert.CreatedAt.ToString("dd MMM yyyy · HH:mm:ss")</small></div>
+                            <span class="severity @alert.Severity.ToString().ToLowerInvariant()">@alert.Severity</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@section Scripts {
+<script>
+    function switchTab(tabName, btn) {
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('tab-' + tabName)?.classList.add('active');
+        if (btn) btn.classList.add('active');
+        else document.querySelector(`.tab-btn[onclick*="'${tabName}'"]`)?.classList.add('active');
+
+        document.querySelectorAll('.sidebar .nav-link[data-tab]').forEach(a => {
+            a.classList.toggle('active', a.getAttribute('data-tab') === tabName);
+        });
+
+        const url = new URL(window.location);
+        url.searchParams.set('tab', tabName);
+        window.history.replaceState({}, '', url);
+    }
+
+    function filterDevices() {
+        const q = (document.getElementById('deviceSearch')?.value || '').trim().toLowerCase();
+        const room = document.getElementById('roomFilter')?.value || '';
+        const status = document.getElementById('statusFilter')?.value || '';
+        const cards = document.querySelectorAll('#devicesGrid .device-card');
+        let shown = 0;
+        cards.forEach(c => {
+            const matchName = !q || c.dataset.name.includes(q);
+            const matchRoom = !room || c.dataset.room === room;
+            const matchStatus = !status || (status === 'offline' ? c.dataset.health === 'offline' : c.dataset.state === status);
+            const visible = matchName && matchRoom && matchStatus;
+            c.style.display = visible ? '' : 'none';
+            if (visible) shown++;
+        });
+        const label = document.getElementById('deviceCountLabel');
+        if (label) label.textContent = `Showing ${shown} of ${cards.length} device(s)`;
+    }
+</script>
+}

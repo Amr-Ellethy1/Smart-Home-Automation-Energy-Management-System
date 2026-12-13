@@ -1,0 +1,101 @@
+@using System.Security.Claims
+@{
+    var displayName = User.FindFirst(ClaimTypes.GivenName)?.Value ?? User.Identity?.Name ?? "User";
+    var role = User.FindFirst(ClaimTypes.Role)?.Value ?? "Guest";
+    var initial = string.IsNullOrWhiteSpace(displayName) ? "U" : displayName.Trim()[0].ToString().ToUpperInvariant();
+    var currentPath = Context.Request.Path.Value ?? "/";
+    var activeTab = Context.Request.Query["tab"].FirstOrDefault() ?? "overview";
+    var isUsersPage = currentPath.StartsWith("/Users", StringComparison.OrdinalIgnoreCase);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] — SmartHome</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="app-shell">
+        <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+        <aside class="sidebar" id="sidebar">
+            <a class="brand" href="/?tab=overview">
+                <span class="brand-mark">⌂</span>
+                <span>smart<span class="brand-light">home</span><small>CONTROL CENTER</small></span>
+            </a>
+
+            <div class="nav-label">DASHBOARD</div>
+            <a class="nav-link @(!isUsersPage && activeTab == "overview" ? "active" : "")" href="/?tab=overview" data-tab="overview">
+                <span class="nav-ico">▦</span><span>Overview</span>
+            </a>
+            @if (!User.IsInRole("Guest"))
+            {
+                <a class="nav-link @(!isUsersPage && activeTab == "devices" ? "active" : "")" href="/?tab=devices" data-tab="devices">
+                    <span class="nav-ico">◈</span><span>Devices</span>
+                </a>
+                <a class="nav-link @(!isUsersPage && activeTab == "rooms" ? "active" : "")" href="/?tab=rooms" data-tab="rooms">
+                    <span class="nav-ico">▤</span><span>Rooms &amp; Groups</span>
+                </a>
+                <a class="nav-link @(!isUsersPage && activeTab == "automation" ? "active" : "")" href="/?tab=automation" data-tab="automation">
+                    <span class="nav-ico">⟳</span><span>Automation &amp; Energy</span>
+                </a>
+                <a class="nav-link @(!isUsersPage && activeTab == "alerts" ? "active" : "")" href="/?tab=alerts" data-tab="alerts">
+                    <span class="nav-ico">!</span><span>Alerts</span>
+                </a>
+            }
+            @if (User.IsInRole("Owner"))
+            {
+                <div class="nav-label nav-label-spaced">ADMINISTRATION</div>
+                <a class="nav-link @(isUsersPage ? "active" : "")" href="/Users">
+                    <span class="nav-ico">♙</span><span>Users &amp; Roles</span>
+                </a>
+            }
+
+            <div class="sidebar-bottom">
+                <div class="sim-status"><span class="status-dot"></span><span>Simulation Mode</span></div>
+                <small>In-memory device state</small>
+            </div>
+        </aside>
+
+        <main class="main-area">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button type="button" class="menu-btn" aria-label="Toggle menu" onclick="toggleSidebar(true)">☰</button>
+                    <div>
+                        <span class="eyebrow">SMART HOME / CONTROL</span>
+                        <h1>@ViewData["Title"]</h1>
+                    </div>
+                </div>
+                <div class="topbar-right">
+                    <span class="live-pill"><i></i> ONLINE</span>
+                    <div class="user-chip">
+                        <div class="avatar">@initial</div>
+                        <div class="user-meta">
+                            <b>@displayName</b>
+                            <small>@role</small>
+                        </div>
+                    </div>
+                    <form method="post" asp-page="/Account/Logout">
+                        <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+                    </form>
+                </div>
+            </header>
+
+            @RenderBody()
+
+            <footer>
+                <span>Smart Home Automation &amp; Energy Management</span>
+                <span>Prototype · Simulated devices</span>
+            </footer>
+        </main>
+    </div>
+
+    <script>
+        function toggleSidebar(open) {
+            document.getElementById('sidebar')?.classList.toggle('open', open);
+            document.getElementById('sidebarBackdrop')?.classList.toggle('open', open);
+        }
+    </script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

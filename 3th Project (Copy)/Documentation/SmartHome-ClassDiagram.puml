@@ -1,0 +1,92 @@
+@startuml
+skinparam classAttributeIconSize 0
+
+class HomeHubController <<Singleton>> {
+  - _devices : List<Device>
+  - _groups : List<DeviceGroup>
+  + AddDevice(type, name) : Device
+  + CreateGroup(name) : DeviceGroup
+  + AddGroupToGroup(parent, child)
+}
+interface IHomeComponent {
+  + TurnOn()
+  + TurnOff()
+  + DisplayInfo()
+}
+abstract class Device
+class SmartLight
+class SmartAC
+class SmartTV
+class SmartDoor
+class SmartPlug
+class TemperatureSensor
+class DeviceGroup <<Composite>>
+IHomeComponent <|.. Device
+IHomeComponent <|.. DeviceGroup
+Device <|-- SmartLight
+Device <|-- SmartAC
+Device <|-- SmartTV
+Device <|-- SmartDoor
+Device <|-- SmartPlug
+Device <|-- TemperatureSensor
+DeviceGroup o-- "*" IHomeComponent
+
+class LegacyFan
+class FanAdapter <<Adapter>>
+Device <|-- FanAdapter
+FanAdapter *-- LegacyFan
+
+interface IScene
+class Scene
+abstract class SceneDecorator <<Decorator>>
+class SceneLoggingDecorator
+IScene <|.. Scene
+IScene <|.. SceneDecorator
+SceneDecorator <|-- SceneLoggingDecorator
+SceneDecorator o-- IScene
+
+abstract class SceneBuilder <<Builder>>
+class GoodNightSceneBuilder
+class AwayModeSceneBuilder
+class SceneDirector
+SceneBuilder <|-- GoodNightSceneBuilder
+SceneBuilder <|-- AwayModeSceneBuilder
+SceneDirector --> SceneBuilder
+SceneBuilder --> Scene
+
+class HomeFacade <<Facade>>
+HomeFacade --> HomeHubController
+HomeFacade --> SceneDirector
+
+interface IHomeObserver <<Observer>>
+class ConsoleAlertObserver
+class AlertManager
+class HomeAlert
+IHomeObserver <|.. ConsoleAlertObserver
+AlertManager o-- IHomeObserver
+AlertManager --> HomeAlert
+
+interface IEnergyPolicy <<Strategy>>
+class ComfortPolicy
+class EcoPolicy
+class AwayEnergyPolicy
+class EnergyManager
+IEnergyPolicy <|.. ComfortPolicy
+IEnergyPolicy <|.. EcoPolicy
+IEnergyPolicy <|.. AwayEnergyPolicy
+EnergyManager --> IEnergyPolicy
+
+class Household
+class HomeUser
+class Floor
+class Room
+Household o-- HomeUser
+Household o-- Floor
+Floor o-- Room
+Room o-- Device
+
+class AutomationRule
+class DailySchedule
+AutomationRule --> AlertManager
+DailySchedule --> HomeFacade
+@enduml

@@ -1,0 +1,64 @@
+@page
+@model SmartHomeSystem.Web.Pages.Account.LoginModel
+@{ Layout = null; }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in — SmartHome</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="login-page">
+    <main class="login-card">
+        <div class="login-brand">
+            <span class="brand-mark" style="color:#fff">⌂</span>
+            <div>
+                <div style="font-weight:800;font-size:19px;letter-spacing:-0.5px">smart<span style="color:var(--primary)">home</span></div>
+                <small style="font-size:10px;letter-spacing:1.6px;color:var(--muted);font-weight:700">CONTROL CENTER</small>
+            </div>
+        </div>
+        <h1>Welcome back</h1>
+        <p>Sign in with your household account to continue.</p>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="notice notice-error"><span>⚠ @Model.ErrorMessage</span></div>
+        }
+
+        <form method="post" class="stack-form">
+            <label>Username
+                <input asp-for="Username" id="loginUser" autocomplete="username" placeholder="Enter username" required />
+            </label>
+            <label>Password
+                <div class="pw-wrap">
+                    <input asp-for="Password" id="loginPass" type="password" autocomplete="current-password" placeholder="Enter password" required />
+                    <button type="button" class="pw-toggle" onclick="togglePw()">Show</button>
+                </div>
+            </label>
+            <button class="btn btn-primary full-width" type="submit" style="margin-top:4px">Sign in →</button>
+        </form>
+
+        <div class="demo-box">
+            <div>
+                <b>Demo Owner</b><br />
+                <span style="color:var(--muted)"><code>owner</code> / <code>Owner@123</code></span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo()">Auto-fill</button>
+        </div>
+    </main>
+
+    <script>
+        function togglePw() {
+            const p = document.getElementById('loginPass'), btn = document.querySelector('.pw-toggle');
+            const show = p.type === 'password';
+            p.type = show ? 'text' : 'password';
+            btn.textContent = show ? 'Hide' : 'Show';
+        }
+        function fillDemo() {
+            document.getElementById('loginUser').value = 'owner';
+            document.getElementById('loginPass').value = 'Owner@123';
+        }
+    </script>
+</body>
+</html>

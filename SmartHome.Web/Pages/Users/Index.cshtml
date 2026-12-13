@@ -1,0 +1,120 @@
+@page
+@model SmartHomeSystem.Web.Pages.Users.IndexModel
+@{ ViewData["Title"] = "Users & Roles"; }
+
+<section class="content-wrap">
+    <div class="welcome-row">
+        <div>
+            <h2>Household accounts</h2>
+            <p>Create Owner, Member, or Guest accounts and assign Guest room access.</p>
+        </div>
+        <a class="btn btn-outline" href="/?tab=overview">← Back to dashboard</a>
+    </div>
+
+    @if (Model.Message != null)
+    {
+        <div class="notice notice-success"><span>✓ @Model.Message</span><button type="button" class="notice-close" onclick="this.parentElement.remove()">×</button></div>
+    }
+    @if (Model.Error != null)
+    {
+        <div class="notice notice-error"><span>⚠ @Model.Error</span><button type="button" class="notice-close" onclick="this.parentElement.remove()">×</button></div>
+    }
+    @if (Model.Rooms.Count == 0)
+    {
+        <div class="notice notice-warn">
+            <span>No rooms exist yet. Create at least one floor &amp; room in <a href="/?tab=rooms">Rooms &amp; Groups</a> before adding a Guest account.</span>
+        </div>
+    }
+
+    <div class="panel">
+        <div class="panel-title"><div><h3>Add new user</h3><p>Guests can only view and control devices in their assigned room.</p></div><span class="panel-mark">＋</span></div>
+        <form method="post" asp-page-handler="Add" class="form-grid three">
+            <label>Display name<input asp-for="DisplayName" placeholder="e.g. Sara Ahmed" required /></label>
+            <label>Username<input asp-for="Username" minlength="3" placeholder="min 3 chars" required /></label>
+            <label>Password<input asp-for="Password" type="password" minlength="6" placeholder="min 6 chars" required /></label>
+            <label>Role
+                <select asp-for="Role" id="roleSelect">
+                    <option value="Member">Member</option>
+                    <option value="Guest">Guest</option>
+                    <option value="Owner">Owner</option>
+                </select>
+            </label>
+            <label id="roomField">Guest assigned room
+                <select asp-for="AssignedRoom" id="assignedRoomSelect">
+                    <option value="">Choose a room...</option>
+                    @foreach (var room in Model.Rooms) { <option value="@room">@room</option> }
+                </select>
+            </label>
+            <div class="action-row" style="align-items:end">
+                <button class="btn btn-primary full-width" type="submit">＋ Create account</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title"><div><h3>Existing accounts</h3><p>@Model.Users.Count registered user(s)</p></div></div>
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>USER</th>
+                        <th>USERNAME</th>
+                        <th>ROLE</th>
+                        <th>GUEST ROOM</th>
+                        <th>UPDATE ROLE / ROOM</th>
+                        <th>DELETE</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in Model.Users)
+                    {
+                        var isSelf = string.Equals(u.Username, User.Identity?.Name, StringComparison.OrdinalIgnoreCase);
+                        <tr>
+                            <td><b>@u.DisplayName</b></td>
+                            <td><code>@u.Username</code></td>
+                            <td><span class="pill @(u.Role == "Owner" ? "pill-room" : u.Role == "Member" ? "pill-on" : "pill-warn")">@u.Role</span></td>
+                            <td>@(u.AssignedRoom ?? "—")</td>
+                            <td>
+                                <form method="post" asp-page-handler="UpdateRole" class="inline-form">
+                                    <input type="hidden" name="targetUsername" value="@u.Username" />
+                                    <select name="newRole" style="min-width:105px" onchange="this.nextElementSibling.style.display=this.value==='Guest'?'block':'none'">
+                                        <option value="Owner" selected="@(u.Role == "Owner")">Owner</option>
+                                        <option value="Member" selected="@(u.Role == "Member")">Member</option>
+                                        <option value="Guest" selected="@(u.Role == "Guest")">Guest</option>
+                                    </select>
+                                    <select name="newRoom" style="min-width:150px; display:@(u.Role == "Guest" ? "block" : "none")">
+                                        <option value="">Select room...</option>
+                                        @foreach (var room in Model.Rooms)
+                                        {
+                                            <option value="@room" selected="@(u.AssignedRoom == room)">@room</option>
+                                        }
+                                    </select>
+                                    <button class="mini-btn on-btn" type="submit">Save</button>
+                                </form>
+                            </td>
+                            <td>
+                                <form method="post" asp-page-handler="Delete" onsubmit="return confirm('Delete account @u.Username?')">
+                                    <input type="hidden" name="targetUsername" value="@u.Username" />
+                                    <button class="mini-btn delete-btn" type="submit" disabled="@isSelf">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+@section Scripts {
+<script>
+    const role = document.getElementById('roleSelect'), field = document.getElementById('roomField'), roomSel = document.getElementById('assignedRoomSelect');
+    function toggleRoom() {
+        const isGuest = role.value === 'Guest';
+        field.style.display = isGuest ? 'grid' : 'none';
+        if (roomSel) roomSel.required = isGuest;
+    }
+    role.addEventListener('change', toggleRoom);
+    toggleRoom();
+</script>
+}
